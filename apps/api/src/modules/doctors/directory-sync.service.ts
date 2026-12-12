@@ -33,6 +33,8 @@ export interface LocumStaffDoctorRecord {
 }
 
 export interface SyncResult {
+  connected: boolean;
+  message: string;
   totalFetched: number;
   eligible: number;
   created: number;
@@ -53,105 +55,50 @@ export class DirectorySyncService {
   ) {}
 
   /**
-   * Main sync orchestration method called by the BullMQ processor or manual admin trigger
+   * LocumStaff handshake / health check, called by the BullMQ processor and the
+   * admin "Sync LocumStaff" button.
+   *
+   * This deliberately does NOT import doctors. Doctors are only created in
+   * ChekUp247 when they sign in through LocumStaff SSO, so only verified GPs who
+   * are willing to do virtual consultations (enforced by the SSO eligibility
+   * check) ever appear on the platform. This job only confirms that the
+   * partner-directory connection (URL + API key) works.
    */
   async syncDoctors(): Promise<SyncResult> {
     const startTime = Date.now();
-    this.logger.log('Starting LocumStaff Partner Directory sync job...');
-
-    let records: LocumStaffDoctorRecord[] = [];
+    this.logger.log('Checking LocumStaff Partner Directory connection...');
 
     try {
-      records = await this.fetchFromLocumStaff();
+      const records = await this.fetchFromLocumStaff();
+      const durationMs = Date.now() - startTime;
+      this.logger.log(
+        `LocumStaff handshake OK in ${durationMs}ms: directory reachable, ${records.length} eligible doctors available for SSO. No doctors were imported (they are created on first SSO login).`,
+      );
+      return {
+        connected: true,
+        message: `Connected to LocumStaff. ${records.length} doctors are available for SSO. Doctors are added to ChekUp247 when they first sign in.`,
+        totalFetched: records.length,
+        eligible: 0,
+        created: 0,
+        updated: 0,
+        errors: 0,
+        durationMs,
+      };
     } catch (err: any) {
-      const cause = (err as any)?.cause?.message || (err as any)?.cause?.code || '';
+      const cause = err?.cause?.message || err?.cause?.code || '';
       const detailedError = cause ? `${err.message} (${cause})` : err.message;
-
-      // Fail CLOSED: a real handshake must not fabricate a partner directory
-      // when LocumStaff is unreachable. Syncing nothing this cycle is correct —
-      // existing profiles are left untouched and the job retries next tick.
-      // The ONLY exception is an explicit local-dev opt-in.
-      if (this.isMockEnabled()) {
-        this.logger.warn(
-          `LocumStaff API unreachable (${detailedError}). LOCUMSTAFF_DIRECTORY_MOCK=true — using mock dataset for local dev.`,
-        );
-        records = this.getMockPartnerDirectory();
-      } else {
-        this.logger.error(
-          `LocumStaff directory fetch failed (${detailedError}). Failing closed — syncing 0 records this cycle. ` +
-            `Set LOCUMSTAFF_DIRECTORY_API_KEY + a live LOCUMSTAFF_API_URL, or LOCUMSTAFF_DIRECTORY_MOCK=true for local dev.`,
-        );
-        return {
-          totalFetched: 0,
-          eligible: 0,
-          created: 0,
-          updated: 0,
-          errors: 1,
-          durationMs: Date.now() - startTime,
-        };
-      }
+      this.logger.error(`LocumStaff handshake FAILED: ${detailedError}`);
+      return {
+        connected: false,
+        message: `LocumStaff connection failed: ${detailedError}`,
+        totalFetched: 0,
+        eligible: 0,
+        created: 0,
+        updated: 0,
+        errors: 1,
+        durationMs: Date.now() - startTime,
+      };
     }
-
-    if (records.length > 0) {
-      this.logger.log(`LocumStaff directory returned ${records.length} records. Sample keys: [${Object.keys(records[0]).join(', ')}]`);
-    }
-
-    const eligibleRecords = records.filter((r: any) => {
-      const rawStatus = String(r.status || r.verification_status || r.verificationStatus || '').trim().toUpperCase();
-      const isVerified =
-        ['VERIFIED', 'ACTIVE', 'APPROVED', 'PASSED', 'VALIDATED', 'TRUE'].includes(rawStatus) ||
-        r.verified === true ||
-        r.is_verified === true;
-
-      const role = String(r.role || r.user_role || '').trim().toUpperCase();
-      const roleMatch = !role || ['LOCUM', 'DOCTOR', 'GP', 'PROVIDER', 'PRACTITIONER'].includes(role);
-
-      const profession = String(r.profession || r.specialty || '').trim().toUpperCase();
-      const profMatch =
-        !profession ||
-        profession.includes('GENERAL_PRACTITIONER') ||
-        profession.includes('GENERAL PRACTITIONER') ||
-        profession.includes('GP') ||
-        profession.includes('DOCTOR');
-
-      return isVerified && roleMatch && profMatch;
-    });
-
-    this.logger.log(
-      `LocumStaff directory returned ${records.length} records; ${eligibleRecords.length} match GP verified criteria.`,
-    );
-
-    let created = 0;
-    let updated = 0;
-    let errors = 0;
-
-    for (const record of eligibleRecords) {
-      try {
-        const result = await this.upsertDoctorRecord(record);
-        if (result === 'created') created++;
-        else updated++;
-      } catch (err: any) {
-        errors++;
-        this.logger.error(
-          `Error syncing doctor HPCSA ${record.hpcsa_number} (${record.email}): ${err.message}`,
-          err.stack,
-        );
-      }
-    }
-
-    const durationMs = Date.now() - startTime;
-    this.logger.log(
-      `LocumStaff directory sync completed in ${durationMs}ms: ${created} created, ${updated} updated, ${errors} errors.`,
-    );
-
-    return {
-      totalFetched: records.length,
-      eligible: eligibleRecords.length,
-      created,
-      updated,
-      errors,
-      durationMs,
-    };
   }
 
   /**
