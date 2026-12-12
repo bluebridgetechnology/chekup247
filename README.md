@@ -156,12 +156,13 @@ git clone git@github.com:bluebridgetechnology/chekup247.git /opt/chekup247
 
 # 5. Configure environment files
 cp deploy/production.env.example .env.production
-cp .env.production .env
 nano .env.production
 # (Fill in JWT_SECRET, ADMIN_SESSION_SECRET, ADMIN_BOOTSTRAP_PASSWORD, and database passwords)
 
-# 6. Start the production stack
-docker compose -f docker-compose.prod.yml up -d
+# 6. Start the production stack. Always pass --env-file so the database, Redis and
+#    MinIO containers get the same passwords as the API (otherwise they fall back to defaults).
+#    (Easiest: run the GitHub Actions deploy workflow, which builds the images and does this for you.)
+docker compose --env-file .env.production -f docker-compose.prod.yml up -d
 ```
 
 ---
