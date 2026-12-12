@@ -140,11 +140,11 @@ jobs:
 
             echo "📦 Pulling latest Docker images..."
             IMAGE_PREFIX=ghcr.io/${{ steps.repo_owner.outputs.owner }} IMAGE_TAG=latest \
-              docker compose -f docker-compose.prod.yml pull
+              docker compose --env-file .env.production -f docker-compose.prod.yml pull
 
             echo "🔄 Rolling update containers..."
             IMAGE_PREFIX=ghcr.io/${{ steps.repo_owner.outputs.owner }} IMAGE_TAG=latest \
-              docker compose -f docker-compose.prod.yml up -d --remove-orphans
+              docker compose --env-file .env.production -f docker-compose.prod.yml up -d --remove-orphans
 
             echo "🔄 Reloading Caddy to pick up config changes..."
             docker restart chekup-caddy
@@ -182,4 +182,4 @@ jobs:
             docker image prune -f
 
             echo "✅ Deployment successful! Active containers:"
-            docker compose -f docker-compose.prod.yml ps
+            docker compose --env-file .env.production -f docker-compose.prod.yml ps

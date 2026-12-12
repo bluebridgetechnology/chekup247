@@ -59,6 +59,20 @@ services:
       timeout: 5s
       retries: 5
 
+  # The Bitnami MinIO image runs as uid 1001 but a new Docker volume is owned by
+  # root, so MinIO crashes with "/data/.root_user: Permission denied". This
+  # one-shot container fixes the ownership before MinIO starts (idempotent).
+  minio-permissions:
+    image: alpine:3
+    container_name: chekup-minio-permissions
+    user: root
+    command: chown -R 1001:1001 /data
+    volumes:
+      - minio_data:/data
+    restart: 'no'
+    networks:
+      - chekup-network
+
   minio:
     image: bitnamilegacy/minio:latest
     container_name: chekup-minio
@@ -69,6 +83,9 @@ services:
       MINIO_DATA_DIR: /data
     volumes:
       - minio_data:/data
+    depends_on:
+      minio-permissions:
+        condition: service_completed_successfully
     networks:
       - chekup-network
     healthcheck:
