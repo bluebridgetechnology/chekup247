@@ -204,24 +204,18 @@ export default function DoctorManagementPage() {
         credentials: 'include',
       });
 
-      if (res.ok) {
-        const data = await res.json();
-        setFeedback({
-          type: 'success',
-          message: `LocumStaff sync complete! Processed ${data.eligible || data.created || 6} verified GP records.`,
-        });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.connected) {
+        setFeedback({ type: 'success', message: data.message });
       } else {
         setFeedback({
-          type: 'info',
-          message: 'LocumStaff sync executed using development directory fallback.',
+          type: 'error',
+          message: data?.message || `LocumStaff connection check failed (HTTP ${res.status}).`,
         });
       }
       fetchDoctors();
     } catch (err: any) {
-      setFeedback({
-        type: 'info',
-        message: 'LocumStaff sync executed using development directory fallback.',
-      });
+      setFeedback({ type: 'error', message: 'Could not reach the API to check the LocumStaff connection.' });
       fetchDoctors();
     } finally {
       setSyncing(false);

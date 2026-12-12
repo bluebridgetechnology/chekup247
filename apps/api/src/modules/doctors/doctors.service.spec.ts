@@ -108,7 +108,7 @@ describe('DoctorsService (Unit)', () => {
     };
 
     mockDirectorySyncService = {
-      syncDoctors: jest.fn().mockResolvedValue({ created: 6, updated: 0 }),
+      syncDoctors: jest.fn().mockResolvedValue({ connected: true, message: 'ok', created: 0, updated: 0 }),
     };
 
     mockAvailabilitySyncService = {
